@@ -1,0 +1,191 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // Global Safety Net: Default-deny everything not explicitly matched
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // --- Global Helpers ---
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isEmailVerified() {
+      return isSignedIn() && request.auth.token.email_verified == true;
+    }
+
+    function isOwner(ownerId) {
+      return isSignedIn() && request.auth.uid == ownerId;
+    }
+
+    // --- Entity Validation Blueprints ---
+    function isValidUserWorkspace(data) {
+      return data.keys().hasAll(['uid', 'seededDemo', 'createdAt']) &&
+             data.keys().hasOnly(['uid', 'seededDemo', 'createdAt']) &&
+             data.uid is string && isValidId(data.uid) &&
+             data.uid == request.auth.uid &&
+             data.seededDemo is bool &&
+             data.createdAt is timestamp;
+    }
+
+    function isValidCategory(category) {
+      return category in [
+        'Electronics',
+        'Office Supplies',
+        'Furniture',
+        'Accessories',
+        'Networking',
+        'Packaging'
+      ];
+    }
+
+    function isValidProduct(data) {
+      return data.keys().hasAll([
+               'ownerId',
+               'name',
+               'sku',
+               'category',
+               'price',
+               'quantity',
+               'lowStockThreshold',
+               'createdAt',
+               'updatedAt'
+             ]) &&
+             data.keys().hasOnly([
+               'ownerId',
+               'name',
+               'sku',
+               'category',
+               'price',
+               'quantity',
+               'lowStockThreshold',
+               'createdAt',
+               'updatedAt'
+             ]) &&
+             data.ownerId is string && isValidId(data.ownerId) &&
+             data.ownerId == request.auth.uid &&
+             data.name is string && data.name.size() >= 1 && data.name.size() <= 120 &&
+             data.sku is string && data.sku.size() >= 2 && data.sku.size() <= 40 && data.sku.matches('^[A-Z0-9\\-_]+$') &&
+             data.category is string && isValidCategory(data.category) &&
+             (data.price is int || data.price is float) && data.price >= 0 && data.price <= 10000000 &&
+             data.quantity is int && data.quantity >= 0 && data.quantity <= 1000000 &&
+             data.lowStockThreshold is int && data.lowStockThreshold >= 0 && data.lowStockThreshold <= 100000 &&
+             data.createdAt is timestamp &&
+             data.updatedAt is timestamp;
+    }
+
+    function isValidStockMovement(data) {
+      return data.keys().hasAll([
+               'ownerId',
+               'productId',
+               'productName',
+               'productSku',
+               'type',
+               'quantityChange',
+               'previousQuantity',
+               'newQuantity',
+               'note',
+               'createdAt'
+             ]) &&
+             data.keys().hasOnly([
+               'ownerId',
+               'productId',
+               'productName',
+               'productSku',
+               'type',
+               'quantityChange',
+               'previousQuantity',
+               'newQuantity',
+               'note',
+               'createdAt'
+             ]) &&
+             data.ownerId is string && isValidId(data.ownerId) &&
+             data.ownerId == request.auth.uid &&
+             data.productId is string && isValidId(data.productId) &&
+             data.productName is string && data.productName.size() >= 1 && data.productName.size() <= 120 &&
+             data.productSku is string && data.productSku.size() >= 2 && data.productSku.size() <= 40 && data.productSku.matches('^[A-Z0-9\\-_]+$') &&
+             data.type is string && (data.type == 'in' || data.type == 'out') &&
+             data.quantityChange is int && data.quantityChange >= 1 && data.quantityChange <= 1000000 &&
+             data.previousQuantity is int && data.previousQuantity >= 0 && data.previousQuantity <= 1000000 &&
+             data.newQuantity is int && data.newQuantity >= 0 && data.newQuantity <= 1000000 &&
+             ((data.type == 'in' && data.newQuantity == data.previousQuantity + data.quantityChange) ||
+              (data.type == 'out' && data.newQuantity == data.previousQuantity - data.quantityChange)) &&
+             data.note is string && data.note.size() <= 240 &&
+             data.createdAt is timestamp;
+    }
+
+    // --- Collection Rules ---
+    match /users/{userId} {
+      allow get: if isSignedIn() && isValidId(userId) && isOwner(userId);
+      allow list: if false;
+      allow create: if isEmailVerified() &&
+        isValidId(userId) &&
+        isOwner(userId) &&
+        isValidUserWorkspace(incoming()) &&
+        incoming().createdAt == request.time;
+      allow update: if isEmailVerified() &&
+        isValidId(userId) &&
+        isOwner(userId) &&
+        isValidUserWorkspace(incoming()) &&
+        incoming().uid == existing().uid &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().diff(existing()).affectedKeys().hasOnly(['seededDemo']);
+      allow delete: if false;
+    }
+
+    match /products/{productId} {
+      allow get: if isSignedIn() && isValidId(productId) && isOwner(existing().ownerId);
+      allow list: if isSignedIn() && existing().ownerId == request.auth.uid;
+      allow create: if isEmailVerified() &&
+        isValidId(productId) &&
+        isValidProduct(incoming()) &&
+        incoming().createdAt == request.time &&
+        incoming().updatedAt == request.time;
+      allow update: if isEmailVerified() &&
+        isValidId(productId) &&
+        isValidProduct(incoming()) &&
+        isOwner(existing().ownerId) &&
+        incoming().ownerId == existing().ownerId &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().updatedAt == request.time && (
+          // Action: Edit product record
+          incoming().diff(existing()).affectedKeys().hasOnly(['name', 'sku', 'category', 'price', 'quantity', 'lowStockThreshold', 'updatedAt']) ||
+          // Action: Adjust stock level
+          incoming().diff(existing()).affectedKeys().hasOnly(['quantity', 'updatedAt'])
+        );
+      allow delete: if isEmailVerified() &&
+        isValidId(productId) &&
+        isOwner(existing().ownerId);
+    }
+
+    match /stockMovements/{movementId} {
+      allow get: if isSignedIn() && isValidId(movementId) && isOwner(existing().ownerId);
+      allow list: if isSignedIn() && existing().ownerId == request.auth.uid;
+      allow create: if isEmailVerified() &&
+        isValidId(movementId) &&
+        isValidStockMovement(incoming()) &&
+        incoming().createdAt == request.time &&
+        existsAfter(/databases/$(database)/documents/products/$(incoming().productId)) &&
+        getAfter(/databases/$(database)/documents/products/$(incoming().productId)).data.ownerId == request.auth.uid &&
+        getAfter(/databases/$(database)/documents/products/$(incoming().productId)).data.quantity == incoming().newQuantity &&
+        getAfter(/databases/$(database)/documents/products/$(incoming().productId)).data.updatedAt == request.time;
+      allow update: if false;
+      allow delete: if isEmailVerified() &&
+        isValidId(movementId) &&
+        isOwner(existing().ownerId);
+    }
+  }
+}

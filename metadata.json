@@ -1,0 +1,6 @@
+{
+  "name": "StockPilot",
+  "description": "Full-stack SaaS inventory management platform with real-time stock tracking, movement history, and analytics powered by Firebase Firestore.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

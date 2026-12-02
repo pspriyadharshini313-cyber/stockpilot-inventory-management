@@ -1,0 +1,194 @@
+{
+  "entities": {
+    "UserWorkspace": {
+      "title": "UserWorkspace",
+      "description": "Tracks workspace initialization state for an authenticated user without storing sensitive PII.",
+      "type": "object",
+      "properties": {
+        "uid": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$",
+          "description": "Firebase Auth UID of the workspace owner."
+        },
+        "seededDemo": {
+          "type": "boolean",
+          "description": "Whether initial realistic demo products have been provisioned for this workspace."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp when the workspace was initialized."
+        }
+      },
+      "required": ["uid", "seededDemo", "createdAt"]
+    },
+    "Product": {
+      "title": "Product",
+      "description": "An inventory SKU item managed within StockPilot.",
+      "type": "object",
+      "properties": {
+        "ownerId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$",
+          "description": "Firebase Auth UID of the owner."
+        },
+        "name": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 120,
+          "description": "Human-readable product title."
+        },
+        "sku": {
+          "type": "string",
+          "minLength": 2,
+          "maxLength": 40,
+          "pattern": "^[A-Z0-9\\-_]+$",
+          "description": "Unique uppercase stock keeping unit code."
+        },
+        "category": {
+          "type": "string",
+          "enum": [
+            "Electronics",
+            "Office Supplies",
+            "Furniture",
+            "Accessories",
+            "Networking",
+            "Packaging"
+          ],
+          "description": "Product category classification."
+        },
+        "price": {
+          "type": "number",
+          "description": "Unit price in USD (>= 0)."
+        },
+        "quantity": {
+          "type": "integer",
+          "description": "Current stock quantity on hand (>= 0)."
+        },
+        "lowStockThreshold": {
+          "type": "integer",
+          "description": "Threshold at or below which the product triggers a low-stock warning (>= 0)."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp of product creation."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp of last product update."
+        }
+      },
+      "required": [
+        "ownerId",
+        "name",
+        "sku",
+        "category",
+        "price",
+        "quantity",
+        "lowStockThreshold",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "StockMovement": {
+      "title": "StockMovement",
+      "description": "Immutable audit record of every stock increase or decrease for a product.",
+      "type": "object",
+      "properties": {
+        "ownerId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$",
+          "description": "Firebase Auth UID of the owner."
+        },
+        "productId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$",
+          "description": "Document ID of the associated Product."
+        },
+        "productName": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 120,
+          "description": "Snapshot of the product name at movement time."
+        },
+        "productSku": {
+          "type": "string",
+          "minLength": 2,
+          "maxLength": 40,
+          "pattern": "^[A-Z0-9\\-_]+$",
+          "description": "Snapshot of the product SKU at movement time."
+        },
+        "type": {
+          "type": "string",
+          "enum": ["in", "out"],
+          "description": "Direction of stock adjustment."
+        },
+        "quantityChange": {
+          "type": "integer",
+          "description": "Positive delta quantity moved (> 0)."
+        },
+        "previousQuantity": {
+          "type": "integer",
+          "description": "Stock quantity before this movement (>= 0)."
+        },
+        "newQuantity": {
+          "type": "integer",
+          "description": "Stock quantity after this movement (>= 0)."
+        },
+        "note": {
+          "type": "string",
+          "minLength": 0,
+          "maxLength": 240,
+          "description": "Reason or reference note for the stock movement."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp of the stock movement."
+        }
+      },
+      "required": [
+        "ownerId",
+        "productId",
+        "productName",
+        "productSku",
+        "type",
+        "quantityChange",
+        "previousQuantity",
+        "newQuantity",
+        "note",
+        "createdAt"
+      ]
+    }
+  },
+  "firestore": {
+    "/users/{userId}": {
+      "schema": {
+        "$ref": "#/entities/UserWorkspace"
+      },
+      "description": "Per-user workspace initialization metadata."
+    },
+    "/products/{productId}": {
+      "schema": {
+        "$ref": "#/entities/Product"
+      },
+      "description": "Inventory product records scoped by ownerId."
+    },
+    "/stockMovements/{movementId}": {
+      "schema": {
+        "$ref": "#/entities/StockMovement"
+      },
+      "description": "Stock movement ledger scoped by ownerId and linked to a Product."
+    }
+  }
+}
